@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import { X } from 'lucide-react';
 
@@ -17,6 +17,22 @@ export interface SidePanelProps {
   closeOnOverlayClick?: boolean;
 }
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'textarea:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',');
+
+const getFocusable = (container: HTMLElement | null): HTMLElement[] => {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => el.offsetParent !== null || el === document.activeElement
+  );
+};
+
 export const SidePanel: React.FC<SidePanelProps> = ({
   isOpen,
   onClose,
@@ -31,24 +47,67 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   className = '',
   closeOnOverlayClick = true,
 }) => {
-  // Lock body scroll and trigger keyboard ESC handler
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const previouslyFocused = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Lock body scroll, trap focus, close on Escape and restore focus on unmount.
   useEffect(() => {
+    if (!isOpen) return undefined;
+
+    previouslyFocused.current = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusFirst = () => {
+      const focusable = getFocusable(panelRef.current);
+      if (focusable.length > 0) {
+        focusable[0].focus();
+      } else {
+        panelRef.current?.focus();
+      }
+    };
+    // Wait for the portal contents to paint before moving focus.
+    const focusTimer = window.setTimeout(focusFirst, 30);
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+
+      const focusable = getFocusable(panelRef.current);
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+
+      if (e.shiftKey) {
+        if (active === first || !panelRef.current?.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panelRef.current?.contains(active)) {
+        e.preventDefault();
+        first.focus();
       }
     };
 
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
-    }
+    window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = '';
+      window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previouslyFocused.current?.focus?.();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -80,7 +139,11 @@ export const SidePanel: React.FC<SidePanelProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      <div className={`global-side-panel-container ${getSizeClass()} ${className}`}>
+      <div
+        ref={panelRef}
+        className={`global-side-panel-container ${getSizeClass()} ${className}`}
+        tabIndex={-1}
+      >
         {/* STICKY HEADER */}
         <div className="side-panel-header">
           <div className="side-panel-header-main">

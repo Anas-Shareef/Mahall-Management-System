@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from '../../contexts/LanguageContext';
 import { db } from '../../services/db';
 import type { 
@@ -7,15 +8,18 @@ import type {
 import { 
   Download, Search, Filter, Users, Home, 
   CreditCard, AlertCircle, CheckCircle, X, 
-  Sparkles, Loader2, Layers, Printer
+  Sparkles, Loader2, Layers, Printer, FolderKanban
 } from 'lucide-react';
 import { useOrganization } from '../../contexts/OrganizationContext';
 import { YearFilter } from '../../components/YearFilter';
 import { SidePanel } from '../../components/SidePanel';
+import { ProjectReportPanel } from './ProjectReportPanel';
 
 export const Reports: React.FC = () => {
   const { t } = useTranslation();
   const { branding } = useOrganization();
+  const [searchParams] = useSearchParams();
+  const requestedProjectId = searchParams.get('project') || undefined;
 
   // Data States
   const [households, setHouseholds] = useState<Household[]>([]);
@@ -28,7 +32,7 @@ export const Reports: React.FC = () => {
 
   // Selector & Sub-Tab States ('collection' | 'household' | 'member' | 'payments' | 'arrears')
   const [selectedYearId, setSelectedYearId] = useState('');
-  const [activeTab, setActiveTab] = useState<'collection' | 'household' | 'member' | 'payments' | 'arrears' | 'donations' | 'deaths' | 'marriages'>('collection');
+  const [activeTab, setActiveTab] = useState<'collection' | 'household' | 'member' | 'payments' | 'arrears' | 'donations' | 'deaths' | 'marriages' | 'project'>(searchParams.get('tab') === 'project' ? 'project' : 'collection');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
 
@@ -372,7 +376,7 @@ export const Reports: React.FC = () => {
 
   // OPEN REPORT GENERATOR MODAL
   const openReportGeneratorModal = () => {
-    setGenReportType(activeTab);
+    setGenReportType(activeTab === 'project' ? 'collection' : activeTab);
     setGenYearId(selectedYearId || (years[0]?.id || ''));
     setIsGenModalOpen(true);
   };
@@ -672,6 +676,7 @@ export const Reports: React.FC = () => {
           <option value="deaths">⚠️ Death Records Report</option>
           <option value="marriages">💍 Marriage Records Report</option>
           <option value="payments">🧾 Payment Receipts</option>
+          <option value="project">📁 Project Report (Income vs Expense)</option>
         </select>
       </div>
 
@@ -732,10 +737,18 @@ export const Reports: React.FC = () => {
           <CreditCard size={15} />
           <span>Payment Receipts</span>
         </button>
+
+        <button
+          className={`tab-pill-btn ${activeTab === 'project' ? 'active' : ''}`}
+          onClick={() => { setActiveTab('project'); setSearchQuery(''); }}
+        >
+          <FolderKanban size={15} />
+          <span>Project Report</span>
+        </button>
       </div>
 
       {/* SEARCH AND FILTER TOOLBAR (VISIBLE FOR DETAILED TABLES) */}
-      {activeTab !== 'collection' && (
+      {activeTab !== 'collection' && activeTab !== 'project' && (
         <div className="filter-bar glass-card">
           <div className="search-box">
             <Search size={18} className="search-icon" />
@@ -1114,6 +1127,8 @@ export const Reports: React.FC = () => {
 
           </div>
         )}
+
+        {activeTab === 'project' && <ProjectReportPanel initialProjectId={requestedProjectId} />}
       </div>
 
       {/* ════════════════════════════════════════════════
