@@ -264,7 +264,7 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
     if (path.includes('/subscriptions') || path.includes('/my-subscription')) return t('nav.subscriptions');
     if (path.includes('/payments') || path.includes('/payment-history')) return t('nav.payments');
     if (path.includes('/donations')) return t('nav.donations');
-    if (path.includes('/expenses')) return 'Expenses Management';
+    if (path.includes('/expenses')) return 'Expenses';
     if (path.includes('/deaths')) return t('nav.deaths');
     if (path.includes('/marriages')) return t('nav.marriages');
     if (path.includes('/notifications')) return t('nav.notifications');

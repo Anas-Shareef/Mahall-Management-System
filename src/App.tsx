@@ -22,7 +22,6 @@ import AdminSubscriptions from './pages/admin/Subscriptions';
 import AdminPayments from './pages/admin/Payments';
 import AdminDonations from './pages/admin/Donations';
 import AdminExpenses from './pages/admin/Expenses';
-import ExpenseCategories from './pages/admin/ExpenseCategories';
 import AdminDeaths from './pages/admin/Deaths';
 import AdminMarriages from './pages/admin/Marriages';
 import AdminNotifications from './pages/admin/Notifications';
@@ -92,7 +91,10 @@ const App: React.FC = () => {
 
                       {/* Expenses */}
                       <Route path="expenses" element={<AdminExpenses />} />
-                      <Route path="settings/expense-categories" element={<ExpenseCategories />} />
+                      <Route
+                        path="settings/expense-categories"
+                        element={<Navigate to="/admin/expenses?tab=categories" replace />}
+                      />
 
                       {/* Deaths */}
                       <Route path="deaths" element={<AdminDeaths />} />

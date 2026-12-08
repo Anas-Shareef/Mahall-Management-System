@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../../services/db';
 import type { 
-  Donation, DonationCampaign, SubscriptionYear, Household 
+  Donation, DonationCampaign, SubscriptionYear, Household, Project 
 } from '../../services/db';
 import { 
   Plus, Search, Filter, Calendar, X, AlertCircle, 
@@ -56,6 +56,7 @@ export const Donations: React.FC = () => {
     start_date: '',
     end_date: '',
     status: 'active' as DonationCampaign['status'],
+    project_id: '',
   });
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
@@ -69,6 +70,7 @@ export const Donations: React.FC = () => {
   const [selectedYearId, setSelectedYearId] = useState<string>('');
   const [donations, setDonations] = useState<Donation[]>([]);
   const [campaigns, setCampaigns] = useState<DonationCampaign[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [households, setHouseholds] = useState<Household[]>([]);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -127,16 +129,18 @@ export const Donations: React.FC = () => {
     setLoading(true);
     setFetchError(false);
     try {
-      const [yearList, donationList, campaignList, householdList] = await Promise.all([
+      const [yearList, donationList, campaignList, householdList, projectList] = await Promise.all([
         db.years.get(),
         db.donations.get(),
         db.donationCampaigns.get(),
         db.households.get(),
+        db.projects.get(),
       ]);
       setYears(yearList || []);
       setDonations(donationList || []);
       setCampaigns(campaignList || []);
       setHouseholds(householdList || []);
+      setProjects(projectList || []);
     } catch (err) {
       console.error('Failed to load donation records:', err);
       setFetchError(true);
@@ -332,6 +336,7 @@ export const Donations: React.FC = () => {
       start_date: '',
       end_date: '',
       status: 'active',
+      project_id: '',
     });
     setIsCampaignModalOpen(true);
   };
@@ -346,6 +351,7 @@ export const Donations: React.FC = () => {
       start_date: c.start_date || '',
       end_date: c.end_date || '',
       status: c.status,
+      project_id: c.project_id || '',
     });
     setIsCampaignModalOpen(true);
   };
@@ -366,6 +372,7 @@ export const Donations: React.FC = () => {
         end_date: campaignForm.end_date || null,
         cover_image: null,
         status: campaignForm.status,
+        project_id: campaignForm.project_id || null,
         created_by: null,
       };
       if (editingCampaign) {
@@ -1839,6 +1846,25 @@ export const Donations: React.FC = () => {
               <option value="cancelled">Cancelled</option>
             </select>
           </div>
+        </div>
+        <div className="form-group margin-top-sm">
+          <label className="form-label">Linked Project</label>
+          <select
+            className="form-control"
+            value={campaignForm.project_id}
+            onChange={(e) => setCampaignForm((f) => ({ ...f, project_id: e.target.value }))}
+          >
+            <option value="">No project (independent campaign)</option>
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+                {project.status === 'closed' ? ' (closed)' : ''}
+              </option>
+            ))}
+          </select>
+          <span className="form-hint-text">
+            Linking a campaign lets its donations appear as income in the Project Income &amp; Expense Report.
+          </span>
         </div>
         <div className="form-group margin-top-sm">
           <label className="form-label">Description</label>
