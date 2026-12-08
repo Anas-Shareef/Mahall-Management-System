@@ -180,6 +180,7 @@ export interface DonationCampaign {
   end_date: string | null;
   cover_image: string | null;
   status: 'draft' | 'active' | 'completed' | 'cancelled';
+  project_id?: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -214,7 +215,30 @@ export interface ExpenseCategory {
   id: string;
   name: string;
   description?: string | null;
+  color?: string | null;
   is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface Fund {
+  id: string;
+  name: string;
+  description?: string | null;
+  type: 'general' | 'restricted';
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description?: string | null;
+  fund_id?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  status: 'active' | 'closed';
   created_at?: string;
   updated_at?: string;
 }
@@ -230,6 +254,9 @@ export interface Expense {
   amount: number;
   payment_method: 'cash' | 'bank_transfer' | 'upi' | 'cheque' | 'other';
   fund_id: string;
+  fund_ref_id?: string | null;
+  project_id?: string | null;
+  campaign_id?: string | null;
   reference_number?: string | null;
   bank_account?: string | null;
   transaction_reference?: string | null;
@@ -694,6 +721,38 @@ const getLocalData = <T>(key: string): T[] => {
 const saveLocalData = <T>(key: string, data: T[]): void => {
   localStorage.setItem(key, JSON.stringify(data));
 };
+
+// Default masters used by the local/mock mode. In Supabase mode the database is the source
+// of truth (seeded by the additive migration).
+export const DEFAULT_FUNDS: Fund[] = [
+  { id: 'general_fund', name: 'General Fund', description: 'General unrestricted Mahall operations', type: 'general', is_active: true },
+  { id: 'mosque_fund', name: 'Mosque Fund', description: 'Mosque operations and maintenance', type: 'general', is_active: true },
+  { id: 'madrasa_fund', name: 'Madrasa Fund', description: 'Madrasa education and teaching expenses', type: 'general', is_active: true },
+  { id: 'zakat_fund', name: 'Zakat Fund', description: 'Restricted Zakat collections and disbursements', type: 'restricted', is_active: true },
+  { id: 'welfare_fund', name: 'Welfare Fund', description: 'Charity and welfare assistance', type: 'restricted', is_active: true },
+  { id: 'construction_fund', name: 'Construction Fund', description: 'Construction and renovation works', type: 'general', is_active: true },
+];
+
+export const DEFAULT_PROJECTS: Project[] = [
+  {
+    id: 'project-madrasa-management',
+    name: 'Madrasa Management',
+    description: 'Madrasa teaching, welfare and campus operations.',
+    fund_id: 'madrasa_fund',
+    start_date: '2026-01-01',
+    end_date: null,
+    status: 'active',
+  },
+  {
+    id: 'project-mosque-renovation',
+    name: 'Mosque Renovation',
+    description: 'Renovation, tiling and maintenance of the mosque campus.',
+    fund_id: 'mosque_fund',
+    start_date: '2026-01-01',
+    end_date: null,
+    status: 'active',
+  },
+];
 
 // EXPORTED SERVICES (Dual mode: Supabase OR LocalStorage)
 export const db = {
@@ -2239,7 +2298,11 @@ export const db = {
       return combined;
     },
     create: async (data: Omit<DonationCampaign, 'id' | 'created_at' | 'updated_at'>): Promise<DonationCampaign> => {
-      const cleanData = { ...data, created_by: sanitizeUuid(data.created_by) };
+      const cleanData = {
+        ...data,
+        created_by: sanitizeUuid(data.created_by),
+        project_id: sanitizeUuid(data.project_id),
+      };
       if (isSupabaseConfigured && supabase) {
         try {
           const { data: created, error } = await supabase.from('donation_campaigns').insert([cleanData]).select().single();
@@ -2289,7 +2352,13 @@ export const db = {
       if (cleanUpdates.created_by) cleanUpdates.created_by = sanitizeUuid(cleanUpdates.created_by);
       if (isSupabaseConfigured && supabase) {
         try {
-          const { data: updated, error } = await supabase.from('donation_campaigns').update(cleanUpdates).eq('id', id).select().single();
+          const supabaseUpdates = {
+            ...cleanUpdates,
+            ...(cleanUpdates.project_id !== undefined
+              ? { project_id: sanitizeUuid(cleanUpdates.project_id) }
+              : {}),
+          };
+          const { data: updated, error } = await supabase.from('donation_campaigns').update(supabaseUpdates).eq('id', id).select().single();
           if (!error && updated) return updated as DonationCampaign;
         } catch (e) {
           console.warn('Supabase donationCampaigns update notice:', e);
@@ -2694,6 +2763,148 @@ export const db = {
   },
 
   // EXPENSE CATEGORIES
+  // FUNDS MASTER
+  funds: {
+    get: async (): Promise<Fund[]> => {
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { data, error } = await supabase.from('funds').select('*').order('name');
+          if (!error && data && data.length > 0) return data as Fund[];
+        } catch (e) {
+          console.warn('Supabase funds select notice:', e);
+        }
+      }
+      let list = getLocalData<Fund>('mahal_funds');
+      if (list.length === 0) {
+        list = DEFAULT_FUNDS.map((f) => ({ ...f, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }));
+        saveLocalData('mahal_funds', list);
+      }
+      return list;
+    },
+    create: async (item: Omit<Fund, 'id' | 'created_at' | 'updated_at'>): Promise<Fund> => {
+      const now = new Date().toISOString();
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { data, error } = await supabase.from('funds').insert([item]).select().single();
+          if (!error && data) return data as Fund;
+          if (error) throw new Error(error.message);
+        } catch (e) {
+          console.warn('Supabase funds insert notice:', e);
+        }
+      }
+      const list = getLocalData<Fund>('mahal_funds');
+      const newFund: Fund = { ...item, id: 'fund-' + Math.random().toString(36).slice(2, 9), created_at: now, updated_at: now };
+      list.push(newFund);
+      saveLocalData('mahal_funds', list);
+      return newFund;
+    },
+    update: async (id: string, updates: Partial<Fund>): Promise<Fund | null> => {
+      const now = new Date().toISOString();
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { data, error } = await supabase.from('funds').update({ ...updates, updated_at: now }).eq('id', id).select().single();
+          if (!error && data) return data as Fund;
+          if (error) throw new Error(error.message);
+        } catch (e) {
+          console.warn('Supabase funds update notice:', e);
+        }
+      }
+      const list = getLocalData<Fund>('mahal_funds');
+      const idx = list.findIndex((f) => f.id === id);
+      if (idx === -1) return null;
+      list[idx] = { ...list[idx], ...updates, updated_at: now };
+      saveLocalData('mahal_funds', list);
+      return list[idx];
+    },
+    delete: async (id: string): Promise<boolean> => {
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { error } = await supabase.from('funds').delete().eq('id', id);
+          if (error) throw new Error(error.message);
+          return true;
+        } catch (e) {
+          console.warn('Supabase funds delete notice:', e);
+        }
+      }
+      saveLocalData('mahal_funds', getLocalData<Fund>('mahal_funds').filter((f) => f.id !== id));
+      return true;
+    },
+  },
+
+  // PROJECTS
+  projects: {
+    get: async (): Promise<Project[]> => {
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { data, error } = await supabase.from('projects').select('*').order('created_at', { ascending: false });
+          if (!error && data) return data as Project[];
+        } catch (e) {
+          console.warn('Supabase projects select notice:', e);
+        }
+      }
+      let list = getLocalData<Project>('mahal_projects');
+      if (list.length === 0) {
+        list = DEFAULT_PROJECTS.map((p) => ({ ...p, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }));
+        saveLocalData('mahal_projects', list);
+      }
+      return list;
+    },
+    create: async (item: Omit<Project, 'id' | 'created_at' | 'updated_at'>): Promise<Project> => {
+      const now = new Date().toISOString();
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const payload = { ...item, fund_id: sanitizeUuid(item.fund_id) };
+          const { data, error } = await supabase.from('projects').insert([payload]).select().single();
+          if (!error && data) return data as Project;
+          if (error) throw new Error(error.message);
+        } catch (e) {
+          console.warn('Supabase projects insert notice:', e);
+        }
+      }
+      const list = getLocalData<Project>('mahal_projects');
+      const newProject: Project = { ...item, id: 'project-' + Math.random().toString(36).slice(2, 9), created_at: now, updated_at: now };
+      list.unshift(newProject);
+      saveLocalData('mahal_projects', list);
+      return newProject;
+    },
+    update: async (id: string, updates: Partial<Project>): Promise<Project | null> => {
+      const now = new Date().toISOString();
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const payload = {
+            ...updates,
+            ...(updates.fund_id !== undefined ? { fund_id: sanitizeUuid(updates.fund_id) } : {}),
+            updated_at: now,
+          };
+          const { data, error } = await supabase.from('projects').update(payload).eq('id', id).select().single();
+          if (!error && data) return data as Project;
+          if (error) throw new Error(error.message);
+        } catch (e) {
+          console.warn('Supabase projects update notice:', e);
+        }
+      }
+      const list = getLocalData<Project>('mahal_projects');
+      const idx = list.findIndex((p) => p.id === id);
+      if (idx === -1) return null;
+      list[idx] = { ...list[idx], ...updates, updated_at: now };
+      saveLocalData('mahal_projects', list);
+      return list[idx];
+    },
+    delete: async (id: string): Promise<boolean> => {
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { error } = await supabase.from('projects').delete().eq('id', id);
+          if (error) throw new Error(error.message);
+          return true;
+        } catch (e) {
+          console.warn('Supabase projects delete notice:', e);
+        }
+      }
+      saveLocalData('mahal_projects', getLocalData<Project>('mahal_projects').filter((p) => p.id !== id));
+      return true;
+    },
+  },
+
   expenseCategories: {
     getAll: async (): Promise<ExpenseCategory[]> => {
       if (isSupabaseConfigured && supabase) {
@@ -2707,26 +2918,26 @@ export const db = {
       let list = getLocalData<ExpenseCategory>('mahal_expense_categories');
       if (list.length === 0) {
         list = [
-          { id: 'cat-1', name: 'Electricity', description: 'Utility bills for Mosque, Madrasa, and campus electricity', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-2', name: 'Water', description: 'Water supply, tanker, and filtration maintenance', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-3', name: 'Maintenance', description: 'General plumbing, electrical, carpentry and structural maintenance', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-4', name: 'Construction', description: 'New infrastructure, renovation and expansion projects', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-5', name: 'Cleaning', description: 'Sanitation, waste disposal and cleaning supplies', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-6', name: 'Staff Salary', description: 'Monthly salary for office and maintenance staff', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-7', name: 'Imam Salary', description: 'Salary and allowances for Imam and Muazzin', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-8', name: 'Madrasa', description: 'Madrasa teaching materials, salaries and educational expenses', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-9', name: 'Mosque', description: 'Regular Mosque operations and daily necessities', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-10', name: 'Office', description: 'Office stationery, software, phone and administration', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-11', name: 'Events / Programmes', description: 'Religious gatherings, lectures, Iftar and special functions', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-12', name: 'Food', description: 'Catering and food arrangements for programmes and guests', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-13', name: 'Transportation', description: 'Vehicle fuel, travel and local transport allowances', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-14', name: 'Stationery', description: 'Printing, registers, paper and office supplies', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-15', name: 'Equipment', description: 'Audio systems, carpets, air conditioning and hardware', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-16', name: 'Rent', description: 'Property or equipment rental expenses', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-17', name: 'Internet / Phone', description: 'Broadband internet connections and telephone bills', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-18', name: 'Charity / Welfare', description: 'Financial assistance to needy, medical aid and relief', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-19', name: 'Bank Charges', description: 'Bank service fees, chequebook and transaction charges', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-          { id: 'cat-20', name: 'Other', description: 'Miscellaneous and unclassified expenses', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-1', name: 'Electricity', color: '#EAB308', description: 'Utility bills for Mosque, Madrasa, and campus electricity', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-2', name: 'Water', color: '#0EA5E9', description: 'Water supply, tanker, and filtration maintenance', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-3', name: 'Maintenance', color: '#F97316', description: 'General plumbing, electrical, carpentry and structural maintenance', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-4', name: 'Construction', color: '#64748B', description: 'New infrastructure, renovation and expansion projects', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-5', name: 'Cleaning', color: '#0EA5E9', description: 'Sanitation, waste disposal and cleaning supplies', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-6', name: 'Staff Salary', color: '#6366F1', description: 'Monthly salary for office and maintenance staff', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-7', name: 'Imam Salary', color: '#8B5CF6', description: 'Salary and allowances for Imam and Muazzin', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-8', name: 'Madrasa', color: '#0F766E', description: 'Madrasa teaching materials, salaries and educational expenses', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-9', name: 'Mosque', color: '#00966B', description: 'Regular Mosque operations and daily necessities', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-10', name: 'Office', color: '#6366F1', description: 'Office stationery, software, phone and administration', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-11', name: 'Events / Programmes', color: '#EC4899', description: 'Religious gatherings, lectures, Iftar and special functions', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-12', name: 'Food', color: '#EC4899', description: 'Catering and food arrangements for programmes and guests', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-13', name: 'Transportation', color: '#F97316', description: 'Vehicle fuel, travel and local transport allowances', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-14', name: 'Stationery', color: '#64748B', description: 'Printing, registers, paper and office supplies', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-15', name: 'Equipment', color: '#8B5CF6', description: 'Audio systems, carpets, air conditioning and hardware', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-16', name: 'Rent', color: '#DC2626', description: 'Property or equipment rental expenses', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-17', name: 'Internet / Phone', color: '#0EA5E9', description: 'Broadband internet connections and telephone bills', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-18', name: 'Charity / Welfare', color: '#00966B', description: 'Financial assistance to needy, medical aid and relief', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-19', name: 'Bank Charges', color: '#64748B', description: 'Bank service fees, chequebook and transaction charges', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+          { id: 'cat-20', name: 'Other', color: '#64748B', description: 'Miscellaneous and unclassified expenses', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
         ];
         saveLocalData('mahal_expense_categories', list);
       }
@@ -2895,7 +3106,13 @@ export const db = {
       };
       if (isSupabaseConfigured && supabase) {
         try {
-          const { data, error } = await supabase.from('expenses').insert([item]).select().single();
+          const payload = {
+            ...item,
+            fund_ref_id: sanitizeUuid(item.fund_ref_id),
+            project_id: sanitizeUuid(item.project_id),
+            campaign_id: sanitizeUuid(item.campaign_id),
+          };
+          const { data, error } = await supabase.from('expenses').insert([payload]).select().single();
           if (!error && data) return data;
         } catch (e) {
           console.warn('Supabase expenses insert notice:', e);
@@ -2910,7 +3127,13 @@ export const db = {
       const now = new Date().toISOString();
       if (isSupabaseConfigured && supabase) {
         try {
-          const { data, error } = await supabase.from('expenses').update({ ...updates, updated_at: now }).eq('id', id).select().single();
+          const payload = {
+            ...updates,
+            ...(updates.fund_ref_id !== undefined ? { fund_ref_id: sanitizeUuid(updates.fund_ref_id) } : {}),
+            ...(updates.project_id !== undefined ? { project_id: sanitizeUuid(updates.project_id) } : {}),
+            ...(updates.campaign_id !== undefined ? { campaign_id: sanitizeUuid(updates.campaign_id) } : {}),
+          };
+          const { data, error } = await supabase.from('expenses').update({ ...payload, updated_at: now }).eq('id', id).select().single();
           if (!error && data) return data;
         } catch (e) {
           console.warn('Supabase expenses update notice:', e);
