@@ -536,6 +536,51 @@
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
 }
 .master-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.master-card-check {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  accent-color: #00966b;
+  cursor: pointer;
+}
+.master-card.is-selected {
+  border-color: #00966b;
+  box-shadow: 0 0 0 3px rgba(0, 150, 107, 0.12);
+}
+.campaign-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+.campaign-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: #ffffff;
+  cursor: pointer;
+}
+.campaign-check-row:hover { border-color: #cbd5e1; }
+.campaign-check-row.selected { border-color: #00966b; background: #f0fdf9; }
+.campaign-check-row input { margin-top: 2px; accent-color: #00966b; flex-shrink: 0; }
+.campaign-check-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.campaign-check-text strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.campaign-check-text small { font-size: 10.5px; font-weight: 600; color: #64748b; }
 .master-color-dot {
   width: 13px;
   height: 13px;
@@ -613,6 +658,12 @@
   box-shadow: 0 4px 14px rgba(220, 38, 38, 0.3);
 }
 .pill-btn-primary.danger:hover { background: #b91c1c; }
+.btn.btn-primary.danger {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+.btn.btn-primary.danger:hover { background: #b91c1c; }
 
 /* ── Expense detail drawer ─────────────────────────────────────── */
 .expense-detail-amount-card {

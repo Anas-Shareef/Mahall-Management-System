@@ -132,6 +132,8 @@ export const Expenses: React.FC = () => {
 
   // Master filters
   const [masterSearch, setMasterSearch] = useState('');
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
+  const [bulkCategoryDeleteOpen, setBulkCategoryDeleteOpen] = useState(false);
 
   // Selection
   const [selectedExpenseIds, setSelectedExpenseIds] = useState<string[]>([]);
@@ -863,6 +865,22 @@ export const Expenses: React.FC = () => {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [categories, masterSearch]);
 
+  const selectedCategories = categories.filter((category) =>
+    selectedCategoryIds.includes(category.id)
+  );
+  const bulkDeletableCategories = selectedCategories.filter(
+    (category) => usageForCategory(category) === 0
+  );
+  const bulkBlockedCategories = selectedCategories.filter(
+    (category) => usageForCategory(category) > 0
+  );
+
+  // Never let a selection survive a filter or tab change: hidden rows must not be
+  // deleted without the administrator seeing them.
+  useEffect(() => {
+    setSelectedCategoryIds([]);
+  }, [activeTab, masterSearch]);
+
   const masterFunds = useMemo(() => {
     const query = masterSearch.trim().toLowerCase();
     return funds
@@ -886,6 +904,34 @@ export const Expenses: React.FC = () => {
       )
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [projects, masterSearch]);
+
+  const toggleCategorySelection = (id: string) => {
+    setSelectedCategoryIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkCategoryDelete = async () => {
+    if (bulkDeletableCategories.length === 0) {
+      setBulkCategoryDeleteOpen(false);
+      return;
+    }
+    try {
+      for (const category of bulkDeletableCategories) {
+        await db.expenseCategories.delete(category.id);
+      }
+      const removed = new Set(bulkDeletableCategories.map((category) => category.id));
+      setCategories((prev) => prev.filter((category) => !removed.has(category.id)));
+      setSelectedCategoryIds((prev) => prev.filter((id) => !removed.has(id)));
+      setBulkCategoryDeleteOpen(false);
+      showToast(
+        'success',
+        `${removed.size} categor${removed.size === 1 ? 'y' : 'ies'} deleted`
+      );
+    } catch {
+      showToast('error', 'Unable to delete the selected categories.');
+    }
+  };
 
   const handleToggleMaster = async (
     kind: MasterKind,
@@ -1609,14 +1655,58 @@ export const Expenses: React.FC = () => {
                   onChange={(e) => setMasterSearch(e.target.value)}
                 />
               </div>
-              <button
-                className="btn btn-primary font-xs flex-center gap-2xs"
-                onClick={() => setCategoryPanel({ open: true, category: null })}
-              >
-                <Plus size={16} /> Add Category
-              </button>
+              <div className="flex-center gap-sm flex-wrap">
+                <label className="flex-center gap-xs font-xs font-weight-600 color-subtle" style={{ cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={
+                      masterCategories.length > 0 &&
+                      masterCategories.every((category) => selectedCategoryIds.includes(category.id))
+                    }
+                    onChange={() => {
+                      const allSelected =
+                        masterCategories.length > 0 &&
+                        masterCategories.every((category) => selectedCategoryIds.includes(category.id));
+                      setSelectedCategoryIds(allSelected ? [] : masterCategories.map((category) => category.id));
+                    }}
+                  />
+                  Select all
+                </label>
+                <button
+                  className="btn btn-primary font-xs flex-center gap-2xs"
+                  onClick={() => setCategoryPanel({ open: true, category: null })}
+                >
+                  <Plus size={16} /> Add Category
+                </button>
+              </div>
             </div>
           </div>
+
+          {selectedCategoryIds.length > 0 && (
+            <div className="bulk-actions-toolbar glass-card padding-sm margin-bottom-md animate-bounce-in flex-between">
+              <div className="flex-center gap-xs font-xs font-weight-700 text-success">
+                <CheckCircle size={16} />
+                <span>
+                  {selectedCategoryIds.length} categor
+                  {selectedCategoryIds.length === 1 ? 'y' : 'ies'} selected
+                  {bulkBlockedCategories.length > 0
+                    ? ` · ${bulkBlockedCategories.length} in use will be skipped`
+                    : ''}
+                </span>
+              </div>
+              <div className="flex-center gap-xs flex-wrap">
+                <button className="btn btn-ghost btn-xs" onClick={() => setSelectedCategoryIds([])}>
+                  Deselect all
+                </button>
+                <button
+                  className="btn btn-primary btn-xs flex-center gap-2xs danger"
+                  onClick={() => setBulkCategoryDeleteOpen(true)}
+                >
+                  <Trash2 size={14} /> Delete selected
+                </button>
+              </div>
+            </div>
+          )}
 
           {masterCategories.length === 0 ? (
             <div className="glass-card padding-xl text-center">
@@ -1646,8 +1736,18 @@ export const Expenses: React.FC = () => {
                 );
                 const usage = usageForCategory(category);
                 return (
-                  <div key={category.id} className="master-card glass-card">
+                  <div
+                    key={category.id}
+                    className={`master-card glass-card ${selectedCategoryIds.includes(category.id) ? 'is-selected' : ''}`}
+                  >
                     <div className="master-card-head">
+                      <input
+                        type="checkbox"
+                        className="master-card-check"
+                        checked={selectedCategoryIds.includes(category.id)}
+                        onChange={() => toggleCategorySelection(category.id)}
+                        aria-label={`Select ${category.name}`}
+                      />
                       <span
                         className="master-color-dot"
                         style={{ background: category.color || fallbackCategoryColor(category.name) }}
@@ -2010,6 +2110,7 @@ export const Expenses: React.FC = () => {
         project={projectPanel.project}
         projects={projects}
         funds={funds}
+        campaigns={campaigns}
         onClose={() => setProjectPanel({ open: false, project: null })}
         onSaved={(message) => {
           showToast('success', message);
@@ -2244,6 +2345,56 @@ export const Expenses: React.FC = () => {
             can be safely deleted. This action cannot be undone.
           </span>
         </div>
+      </SidePanel>
+
+      <SidePanel
+        isOpen={bulkCategoryDeleteOpen}
+        onClose={() => setBulkCategoryDeleteOpen(false)}
+        title="Delete categories"
+        subtitle={`${bulkDeletableCategories.length} of ${selectedCategoryIds.length} selected can be deleted`}
+        icon={<Trash2 size={20} />}
+        size="sm"
+        footer={
+          <>
+            <button type="button" className="pill-btn-ghost" onClick={() => setBulkCategoryDeleteOpen(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="pill-btn-primary danger"
+              disabled={bulkDeletableCategories.length === 0}
+              onClick={handleBulkCategoryDelete}
+            >
+              <Trash2 size={15} /> Delete {bulkDeletableCategories.length}
+            </button>
+          </>
+        }
+      >
+        {bulkDeletableCategories.length > 0 ? (
+          <div className="form-alert error">
+            <AlertCircle size={16} />
+            <span>
+              <strong>
+                {bulkDeletableCategories.length} categor
+                {bulkDeletableCategories.length === 1 ? 'y' : 'ies'}
+              </strong>{' '}
+              with no expense records will be permanently deleted: {bulkDeletableCategories.map((category) => category.name).join(', ')}.
+            </span>
+          </div>
+        ) : (
+          <div className="form-alert warning">
+            <AlertCircle size={16} />
+            <span>
+              None of the selected categories can be deleted because they are still used by expense
+              records. Deactivate them instead.
+            </span>
+          </div>
+        )}
+        {bulkBlockedCategories.length > 0 && (
+          <p className="form-hint-text margin-top-sm">
+            Skipped (in use): {bulkBlockedCategories.map((category) => category.name).join(', ')}.
+          </p>
+        )}
       </SidePanel>
     </div>
   );

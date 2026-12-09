@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, FolderKanban, Save, Tag, Wallet } from 'lucide-react';
 import { db } from '../../../services/db';
-import type { ExpenseCategory, Fund, Project } from '../../../services/db';
+import type { DonationCampaign, ExpenseCategory, Fund, Project } from '../../../services/db';
 import { SidePanel } from '../../../components/SidePanel';
 import {
   FormField,
@@ -335,6 +335,7 @@ export interface ProjectFormPanelProps {
   project: Project | null;
   projects: Project[];
   funds: Fund[];
+  campaigns: DonationCampaign[];
   onClose: () => void;
   onSaved: (message: string) => void;
 }
@@ -344,6 +345,7 @@ export const ProjectFormPanel: React.FC<ProjectFormPanelProps> = ({
   project,
   projects,
   funds,
+  campaigns,
   onClose,
   onSaved,
 }) => {
@@ -353,6 +355,7 @@ export const ProjectFormPanel: React.FC<ProjectFormPanelProps> = ({
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [status, setStatus] = useState<Project['status']>('active');
+  const [campaignIds, setCampaignIds] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
@@ -364,8 +367,11 @@ export const ProjectFormPanel: React.FC<ProjectFormPanelProps> = ({
     setStartDate(project?.start_date || '');
     setEndDate(project?.end_date || '');
     setStatus(project?.status || 'active');
+    setCampaignIds(
+      project ? campaigns.filter((campaign) => campaign.project_id === project.id).map((campaign) => campaign.id) : []
+    );
     setError('');
-  }, [open, project]);
+  }, [open, project, campaigns]);
 
   const duplicate = useMemo(() => {
     const key = normalise(name);
@@ -397,13 +403,36 @@ export const ProjectFormPanel: React.FC<ProjectFormPanelProps> = ({
         end_date: endDate || null,
         status,
       };
-      if (project) {
-        await db.projects.update(project.id, payload);
-        onSaved(`Project “${payload.name}” updated`);
-      } else {
-        await db.projects.create(payload);
-        onSaved(`Project “${payload.name}” created`);
+      const saved = project
+        ? await db.projects.update(project.id, payload)
+        : await db.projects.create(payload);
+      const targetId = saved?.id || project?.id || '';
+
+      let linkedCount = 0;
+      let failedLinks = 0;
+      if (targetId) {
+        const toLink = campaignIds.filter((id) => {
+          const campaign = campaigns.find((item) => item.id === id);
+          return Boolean(campaign) && campaign!.project_id !== targetId;
+        });
+        const toUnlink = campaigns.filter(
+          (campaign) => campaign.project_id === targetId && !campaignIds.includes(campaign.id)
+        );
+        const results = await Promise.allSettled([
+          ...toLink.map((id) => db.donationCampaigns.update(id, { project_id: targetId })),
+          ...toUnlink.map((campaign) => db.donationCampaigns.update(campaign.id, { project_id: null })),
+        ]);
+        linkedCount = toLink.length;
+        failedLinks = results.filter((result) => result.status === 'rejected').length;
       }
+
+      const campaignNote =
+        linkedCount > 0 ? ` · ${linkedCount} campaign${linkedCount === 1 ? '' : 's'} linked` : '';
+      const failedNote =
+        failedLinks > 0
+          ? ` · ${failedLinks} campaign link(s) could not be saved`
+          : '';
+      onSaved(`Project “${payload.name}” ${project ? 'updated' : 'created'}${campaignNote}${failedNote}`);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save project.');
@@ -495,6 +524,57 @@ export const ProjectFormPanel: React.FC<ProjectFormPanelProps> = ({
             <TextInput id="project-end" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
           </FormField>
         </FormGrid>
+
+        <FormField
+          label="Income campaigns"
+          hint="Donations received by the selected campaigns count as this project's income in the Project Report."
+        >
+          {campaigns.length === 0 ? (
+            <p className="form-hint-text">
+              No campaigns found yet. Create one under <strong>Donations → Manage Campaigns</strong> and link it
+              here.
+            </p>
+          ) : (
+            <div className="campaign-check-list">
+              {campaigns.map((campaign) => {
+                const checked = campaignIds.includes(campaign.id);
+                const otherProject =
+                  campaign.project_id && campaign.project_id !== project?.id
+                    ? projects.find((item) => item.id === campaign.project_id)
+                    : null;
+                return (
+                  <label
+                    key={campaign.id}
+                    className={`campaign-check-row ${checked ? 'selected' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setCampaignIds((prev) =>
+                          prev.includes(campaign.id)
+                            ? prev.filter((id) => id !== campaign.id)
+                            : [...prev, campaign.id]
+                        )
+                      }
+                    />
+                    <span className="campaign-check-text">
+                      <strong>{campaign.campaign_name}</strong>
+                      <small>
+                        {campaign.status.toUpperCase()}
+                        {otherProject
+                          ? ` · currently on “${otherProject.name}”`
+                          : campaign.project_id === project?.id && project
+                          ? ' · linked to this project'
+                          : ''}
+                      </small>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </FormField>
       </form>
     </SidePanel>
   );
