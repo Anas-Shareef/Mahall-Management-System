@@ -6,8 +6,24 @@
 --
 -- IMPORTANT: Existing `expenses.fund_id` TEXT is intentionally preserved. The new
 -- `fund_ref_id` column is additive and back-filled from the legacy slug values.
+--
+-- PREREQUISITE: supabase/migrations/20260915000000_expenses_module.sql must already
+-- have been applied, because this migration alters `expenses` and
+-- `expense_categories`. If those tables are missing the guard below aborts with a
+-- readable message instead of "relation public.expenses does not exist".
 
 BEGIN;
+
+-- Fail fast with an actionable message when the base Expenses module is missing.
+DO $$
+BEGIN
+    IF to_regclass('public.expenses') IS NULL
+       OR to_regclass('public.expense_categories') IS NULL THEN
+        RAISE EXCEPTION
+            'Missing base Expenses tables. Run 20260915000000_expenses_module.sql first, then re-run this migration.';
+    END IF;
+END
+$$;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 1. FUNDS MASTER
@@ -55,7 +71,7 @@ ALTER TABLE public.expense_categories ADD COLUMN IF NOT EXISTS color TEXT;
 UPDATE public.expense_categories
 SET color = (ARRAY['#00966B', '#0EA5E9', '#6366F1', '#8B5CF6', '#EC4899',
                    '#F97316', '#EAB308', '#DC2626', '#0F766E', '#64748B'])
-            [1 + (abs(hashtext(lower(btrim(name)))) % 10)]
+            [1 + (abs(hashtext(lower(btrim(name)))::bigint) % 10)]
 WHERE color IS NULL;
 
 ALTER TABLE public.donation_campaigns ADD COLUMN IF NOT EXISTS project_id UUID REFERENCES public.projects(id) ON DELETE SET NULL;
