@@ -3004,7 +3004,7 @@ export const db = {
       if (isSupabaseConfigured && supabase) {
         try {
           const { data, error } = await supabase.from('expenses').select('*').order('expense_date', { ascending: false });
-          if (!error && data && data.length > 0) return data;
+          if (!error && data) return data;
         } catch (e) {
           console.warn('Supabase expenses select notice:', e);
         }
